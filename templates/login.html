@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · Face Attendance</title><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}"></head>
+<body class="login-page">
+  <main class="login-shell">
+    <section class="login-brand">
+      <span class="brand-mark">FA</span>
+      <p class="eyebrow">University computer vision lab</p>
+      <h1>Face Attendance</h1>
+      <p>Role-based attendance powered by MTCNN, FaceNet, and cosine similarity—running entirely on localhost.</p>
+      <div class="pipeline"><span>Detect</span><b>→</b><span>Align</span><b>→</b><span>Match</span><b>→</b><span>Attend</span></div>
+    </section>
+    <section class="login-card">
+      <div><p class="eyebrow">Welcome back</p><h2>Sign in to your portal</h2></div>
+      {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+      <form method="post" class="stack-form">
+        <label>Username<input name="username" autocomplete="username" required autofocus></label>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="button primary wide" type="submit">Sign in</button>
+      </form>
+      <div class="demo-accounts">
+        <strong>Local demonstration accounts</strong>
+        <button type="button" data-demo="admin|admin123"><span>Admin</span><code>admin / admin123</code></button>
+        <button type="button" data-demo="teacher|teacher123"><span>Teacher</span><code>teacher / teacher123</code></button>
+        <button type="button" data-demo="student|student123"><span>Student</span><code>student / student123</code></button>
+      </div>
+    </section>
+  </main>
+  <script>document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>{const [u,p]=b.dataset.demo.split('|');document.querySelector('[name=username]').value=u;document.querySelector('[name=password]').value=p;});</script>
+</body></html>

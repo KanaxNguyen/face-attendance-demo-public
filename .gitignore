@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+data/attendance.csv
+data/*.csv
+data/attendance.db
+models/*.pkl
+.DS_Store
+.pytest_cache/
+*.log
