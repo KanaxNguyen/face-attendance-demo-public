@@ -107,9 +107,9 @@ def detect_and_align_face(image: Image.Image, mtcnn: MTCNN) -> dict[str, Any]:
     """Require exactly one detected face, then align it using eye landmarks."""
     boxes, probabilities, landmarks = mtcnn.detect(image, landmarks=True)
     if boxes is None or probabilities is None or landmarks is None or len(boxes) == 0:
-        return {"status": "NO_FACE", "message": "No face detected. Look toward the camera."}
+        return {"status": "NO_FACE", "message": "Không tìm thấy khuôn mặt. Hãy nhìn thẳng vào camera."}
     if len(boxes) != 1:
-        return {"status": "MULTIPLE_FACES", "message": "More than one face detected. Keep only one person in frame."}
+        return {"status": "MULTIPLE_FACES", "message": "Phát hiện nhiều khuôn mặt. Chỉ để một người trong khung hình."}
 
     box = np.asarray(boxes[0], dtype=np.float32)
     probability = float(probabilities[0])
@@ -119,6 +119,7 @@ def detect_and_align_face(image: Image.Image, mtcnn: MTCNN) -> dict[str, Any]:
         "aligned_face": aligned,
         "box": box,
         "confidence": probability,
+        "landmarks": np.asarray(landmarks[0], dtype=np.float32),
     }
 
 
@@ -127,20 +128,20 @@ def check_face_quality(aligned_face: Image.Image, box: np.ndarray, confidence: f
     width = max(0.0, float(box[2] - box[0]))
     height = max(0.0, float(box[3] - box[1]))
     if confidence < MIN_MTCNN_CONFIDENCE:
-        return {"ok": False, "reason": "LOW_CONFIDENCE", "message": "Face detection confidence is too low. Face the camera directly."}
+        return {"ok": False, "reason": "LOW_CONFIDENCE", "message": "Khuôn mặt chưa rõ. Hãy nhìn thẳng vào camera."}
     if min(width, height) < MIN_FACE_SIZE:
-        return {"ok": False, "reason": "FACE_TOO_SMALL", "message": "Move closer to the camera so your face appears larger."}
+        return {"ok": False, "reason": "FACE_TOO_SMALL", "message": "Hãy di chuyển lại gần camera hơn."}
 
     gray = cv2.cvtColor(np.asarray(aligned_face), cv2.COLOR_RGB2GRAY)
     brightness = float(np.mean(gray))
     if brightness < MIN_BRIGHTNESS:
-        return {"ok": False, "reason": "TOO_DARK", "message": "The image is too dark. Improve front lighting."}
+        return {"ok": False, "reason": "TOO_DARK", "message": "Khung hình quá tối. Hãy tăng ánh sáng phía trước."}
     if brightness > MAX_BRIGHTNESS:
-        return {"ok": False, "reason": "TOO_BRIGHT", "message": "The image is too bright. Reduce glare or backlighting."}
+        return {"ok": False, "reason": "TOO_BRIGHT", "message": "Khung hình quá sáng. Hãy giảm chói hoặc ánh sáng ngược."}
 
     blur_variance = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     if blur_variance < MIN_BLUR_VARIANCE:
-        return {"ok": False, "reason": "BLURRED", "message": "The face is blurred. Hold still and let the camera focus."}
+        return {"ok": False, "reason": "BLURRED", "message": "Khuôn mặt bị nhòe. Hãy giữ yên để camera lấy nét."}
     return {
         "ok": True,
         "brightness": round(brightness, 1),
@@ -180,6 +181,7 @@ def recognize_face(
     gallery: dict[str, np.ndarray],
     threshold: float,
     similarity_margin: float = SIMILARITY_MARGIN,
+    return_aligned: bool = False,
 ) -> dict[str, Any]:
     """Run the complete open-set recognition pipeline for a browser frame."""
     try:
@@ -206,17 +208,21 @@ def recognize_face(
             "required_margin": similarity_margin,
         }
         if top1["similarity"] >= threshold and margin >= similarity_margin:
-            return {
+            recognized = {
                 "status": "RECOGNIZED",
                 "student_name": top1["name"],
-                "message": "Identity matched. Hold steady for confirmation.",
+                "message": "Khuôn mặt đã khớp. Hãy giữ yên để xác nhận.",
                 **common,
             }
+            if return_aligned:
+                recognized["_aligned_face"] = detection["aligned_face"]
+                recognized["_landmarks"] = detection["landmarks"]
+            return recognized
         return {
             "status": "UNKNOWN",
             "student_name": "Unknown",
-            "message": "Identity is not enrolled or the match is ambiguous.",
+            "message": "Khuôn mặt chưa đủ tin cậy hoặc không có trong gallery.",
             **common,
         }
     except Exception as exc:
-        return {"status": "ERROR", "message": f"Recognition failed: {exc}"}
+        return {"status": "ERROR", "message": f"Không thể nhận diện khuôn mặt: {exc}"}

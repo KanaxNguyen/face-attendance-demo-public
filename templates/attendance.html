@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Điểm danh {{ entry.subject_code }} · FPTU{% endblock %}
+{% block role %}attendance{% endblock %}
+{% block body_data %}data-entry-id="{{ entry.id }}"{% endblock %}
+{% block content %}
+<a class="back-link" href="/student">← Quay lại tổng quan</a>
+<section class="attendance-heading">
+  <div><p class="eyebrow">PHIÊN ĐIỂM DANH</p><h1>{{ entry.subject_code }} · Slot {{ entry.slot_number }}</h1><p>{{ entry.subject_name }}</p></div>
+  <div class="session-summary"><span>16/07/2026</span><span>{{ entry.start_time }}–{{ entry.end_time }}</span><span>{{ entry.room }}</span><b>{{ 'Phiên đang mở' if entry.status == 'OPEN' else 'Phiên không mở' }}</b></div>
+</section>
+
+<ol class="stepper" aria-label="Tiến trình điểm danh">
+  <li class="complete"><span>1</span><div><strong>Kiểm tra điều kiện</strong><small>Đúng tài khoản & lịch học</small></div></li>
+  <li id="step-face"><span>2</span><div><strong>Xác thực khuôn mặt</strong><small>5 giây · đủ chính diện, trái và phải</small></div></li>
+  <li id="step-live"><span>3</span><div><strong>Kiểm tra sống</strong><small>Đủ 2 yêu cầu · 2 giây/yêu cầu</small></div></li>
+  <li id="step-done"><span>4</span><div><strong>Hoàn tất</strong><small>Lưu kết quả một lần</small></div></li>
+</ol>
+
+{% if existing %}
+<section class="success-receipt panel {{ 'absent-receipt' if existing.status == 'ABSENT' else '' }}">
+  <span class="success-mark">{{ '!' if existing.status == 'ABSENT' else '✓' }}</span><p class="eyebrow">{{ 'VẮNG MẶT' if existing.status == 'ABSENT' else 'ĐÃ HOÀN TẤT' }}</p><h2>{{ 'Giảng viên đã đánh dấu bạn vắng mặt' if existing.status == 'ABSENT' else 'Bạn đã điểm danh buổi học này' }}</h2>
+  <p>Kết quả đã được ghi nhận và giảng viên có thể cập nhật lại từ danh sách lớp.</p>
+  <div class="receipt-grid"><span><small>Sinh viên</small><strong>{{ profile.full_name }}</strong></span><span><small>Mã sinh viên</small><strong>{{ profile.student_code }}</strong></span><span><small>Thời gian cập nhật</small><strong>{{ existing.checked_in_at.replace('T',' ') }}</strong></span><span><small>Phương thức</small><strong>{{ 'Demo skip · phím Q' if existing.method == 'DEMO_BYPASS' else (('%.1f'|format(existing.similarity * 100)) + '% · Face + liveness' if existing.similarity is not none else 'Giảng viên cập nhật bằng tay') }}</strong></span></div>
+  <section class="campus-context receipt-campus" aria-labelledby="receipt-campus-title">
+    <div class="campus-context-heading"><div><small>BỐI CẢNH ĐIỂM DANH</small><strong id="receipt-campus-title">Xác nhận khuôn viên</strong></div><span>MÔ PHỎNG</span></div>
+    <div class="campus-signal-list">
+      <div class="campus-signal verified"><span aria-hidden="true">⌖</span><div><small>Vị trí</small><strong>FPT University Hà Nội</strong><p>Khu CNC Hòa Lạc, Thạch Thất, Hà Nội</p></div><b>Đúng khuôn viên</b></div>
+      <div class="campus-signal verified"><span aria-hidden="true">Wi</span><div><small>Mạng Wi-Fi</small><strong>ĐH_FPT 2</strong><p>Mạng khuôn viên được yêu cầu</p></div><b>Đúng Wi-Fi</b></div>
+    </div>
+    <p class="campus-demo-note"><span aria-hidden="true">i</span> Trạng thái minh họa; hệ thống chưa đọc GPS/SSID thật và không dùng hai tín hiệu này để quyết định điểm danh.</p>
+  </section>
+  <a class="button primary" href="/student">Về trang tổng quan</a>
+</section>
+{% elif entry.status != 'OPEN' %}
+<section class="unavailable-state panel"><span>◷</span><h2>Phiên điểm danh chưa sẵn sàng</h2><p>Bạn chỉ có thể điểm danh khi buổi học được đánh dấu “Đang mở” trên thời khóa biểu.</p><a class="button secondary" href="/student">Xem thời khóa biểu</a></section>
+{% else %}
+<div class="attendance-layout">
+  <section class="camera-panel panel">
+    <div class="section-heading"><div><p class="eyebrow">CAMERA TRỰC TIẾP</p><h2>Đặt khuôn mặt trong khung</h2></div><div class="camera-badges"><span class="live-badge"><i></i> Không ghi hình</span>{% if demo_mode %}<span class="demo-shortcut"><kbd>Q</kbd> Demo skip</span>{% endif %}</div></div>
+    <div class="video-shell">
+      <video id="video" autoplay muted playsinline></video><canvas id="capture-canvas" hidden></canvas>
+      <div class="face-guide" aria-hidden="true"><i></i><span>Giữ khoảng cách 50–70 cm</span></div>
+      <div id="camera-placeholder" class="camera-placeholder"><span>◎</span><strong>Camera chưa được bật</strong><small>Bạn sẽ cần cấp quyền camera cho trình duyệt</small></div>
+      <div id="processing-indicator" class="processing" hidden>Đang phân tích…</div>
+    </div>
+    <button id="camera-button" class="button primary wide" type="button">Bật camera và bắt đầu</button>
+    <p class="camera-help">Ngồi ở nơi đủ sáng, bỏ khẩu trang và chỉ để một người trong khung hình.</p>
+    <div id="manual-request-box" class="manual-request-box {{ manual_request.status|lower if manual_request else '' }}">
+      {% if manual_request and manual_request.status == 'PENDING' %}
+        <span class="manual-icon">◷</span><div><strong>Yêu cầu bằng tay đang chờ duyệt</strong><p>Ảnh hiện tại đã được gửi lúc {{ manual_request.requested_at[11:16] }}. Giảng viên sẽ đối chiếu với ảnh trong dataset.</p></div>
+      {% else %}
+        <span class="manual-icon">ID</span><div><strong>{{ 'Yêu cầu trước đã bị từ chối' if manual_request and manual_request.status == 'REJECTED' else 'Không thể nhận diện tự động?' }}</strong><p>Bật camera, giữ khuôn mặt chính diện rồi gửi ảnh hiện tại cho giảng viên đối chiếu bằng tay.</p><button id="manual-request-button" class="button secondary" type="button">Yêu cầu điểm danh bằng tay</button></div>
+      {% endif %}
+    </div>
+  </section>
+  <aside class="verification-panel panel">
+    <p class="eyebrow">TRẠNG THÁI XÁC THỰC</p>
+    <div id="recognition-card" class="recognition-card neutral" data-required="{{ identity_scan_seconds }}"><span class="recognition-icon">◎</span><div><small id="status-label">SẴN SÀNG</small><strong id="student-name">Chờ bật camera</strong><p id="guidance">Hệ thống sẽ hướng dẫn từng bước.</p></div></div>
+    <div id="pose-sequence" class="pose-sequence" aria-label="Ba góc khuôn mặt bắt buộc"><span data-pose="FRONT"><b>1</b> Chính diện</span><span data-pose="LEFT"><b>2</b> Quay trái</span><span data-pose="RIGHT"><b>3</b> Quay phải</span></div>
+    <div class="verification-progress"><div><span>Thời gian xác nhận</span><b id="frame-count">0.0s / {{ identity_scan_seconds|int }}s</b></div><div class="progress-track"><i id="confirmation-progress"></i></div></div>
+    <div id="liveness-panel" class="challenge-box" hidden><span>LIVE</span><div><small id="challenge-step-label">Yêu cầu 1 / 2</small><strong id="challenge-label">Đang chờ</strong><p id="challenge-instruction">—</p><div id="challenge-sequence" class="challenge-sequence" aria-label="Hai yêu cầu chống giả mạo"></div></div><b id="challenge-timer">2.0s</b></div>
+    <ul class="gate-list">
+      <li id="gate-account" class="verified"><span>✓</span><div><strong>Tài khoản sinh viên</strong><small>{{ profile.student_code }} · {{ profile.email }}</small></div></li>
+      <li id="gate-schedule" class="verified"><span>✓</span><div><strong>Đúng môn và phiên học</strong><small>{{ entry.subject_code }} · {{ entry.room }}</small></div></li>
+      <li id="gate-identity"><span>3</span><div><strong>Khuôn mặt khớp tài khoản</strong><small>Ngưỡng ≥ {{ '%.0f'|format(threshold * 100) }}%</small></div></li>
+      <li id="gate-liveness"><span>4</span><div><strong>Chớp mắt + mỉm cười</strong><small>Bắt buộc đủ 2 yêu cầu · không phải PAD chống replay</small></div></li>
+    </ul>
+    <section class="campus-context" aria-labelledby="campus-context-title">
+      <div class="campus-context-heading">
+        <div><small>BỐI CẢNH ĐIỂM DANH</small><strong id="campus-context-title">Xác nhận khuôn viên</strong></div>
+        <span>MÔ PHỎNG</span>
+      </div>
+      <div class="campus-signal-list">
+        <div class="campus-signal verified"><span aria-hidden="true">⌖</span><div><small>Vị trí</small><strong>FPT University Hà Nội</strong><p>Khu CNC Hòa Lạc, Thạch Thất, Hà Nội</p></div><b>Đúng khuôn viên</b></div>
+        <div class="campus-signal verified"><span aria-hidden="true">Wi</span><div><small>Mạng Wi-Fi</small><strong>ĐH_FPT 2</strong><p>Mạng khuôn viên được yêu cầu</p></div><b>Đúng Wi-Fi</b></div>
+      </div>
+      <p class="campus-demo-note"><span aria-hidden="true">i</span> Chỉ là trạng thái minh họa trên giao diện. Hệ thống chưa đọc GPS hoặc SSID thật và không dùng hai tín hiệu này để quyết định điểm danh.</p>
+    </section>
+    <div id="similarity-box" class="similarity-box"><span>Độ tương đồng</span><strong id="similarity">—</strong></div>
+  </aside>
+</div>
+<div class="privacy-note"><span>◇</span><div><strong>Ảnh đối chiếu có kiểm soát</strong><p>Embedding và video không được lưu. Khi điểm danh tự động thành công, hệ thống lưu đúng một ảnh khuôn mặt chính diện đã căn chỉnh để giảng viên phụ trách đối chiếu trong danh sách lớp. Ảnh yêu cầu điểm danh bằng tay vẫn tự xóa ngay sau khi duyệt.</p></div></div>
+{% endif %}
+{% endblock %}

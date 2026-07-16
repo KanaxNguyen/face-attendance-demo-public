@@ -1,30 +1,48 @@
-<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in · Face Attendance</title><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}"></head>
-<body class="login-page">
-  <main class="login-shell">
-    <section class="login-brand">
-      <span class="brand-mark">FA</span>
-      <p class="eyebrow">University computer vision lab</p>
-      <h1>Face Attendance</h1>
-      <p>Role-based attendance powered by MTCNN, FaceNet, and cosine similarity—running entirely on localhost.</p>
-      <div class="pipeline"><span>Detect</span><b>→</b><span>Align</span><b>→</b><span>Match</span><b>→</b><span>Attend</span></div>
-    </section>
-    <section class="login-card">
-      <div><p class="eyebrow">Welcome back</p><h2>Sign in to your portal</h2></div>
-      {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
-      <form method="post" class="stack-form">
-        <label>Username<input name="username" autocomplete="username" required autofocus></label>
-        <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
-        <button class="button primary wide" type="submit">Sign in</button>
-      </form>
-      <div class="demo-accounts">
-        <strong>Local demonstration accounts</strong>
-        <button type="button" data-demo="admin|admin123"><span>Admin</span><code>admin / admin123</code></button>
-        <button type="button" data-demo="teacher|teacher123"><span>Teacher</span><code>teacher / teacher123</code></button>
-        <button type="button" data-demo="student|student123"><span>Student</span><code>student / student123</code></button>
-      </div>
-    </section>
-  </main>
-  <script>document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>{const [u,p]=b.dataset.demo.split('|');document.querySelector('[name=username]').value=u;document.querySelector('[name=password]').value=p;});</script>
-</body></html>
+{% extends "base.html" %}
+{% block title %}Đăng nhập · FPTU Face Attendance{% endblock %}
+{% block role %}login{% endblock %}
+{% block main_class %}login-page{% endblock %}
+{% block content %}
+<section class="login-showcase" aria-labelledby="showcase-title">
+  <div class="showcase-top"><img src="{{ url_for('static', filename='fpt-university-official.png') }}" alt="FPT University"><span>SMART CAMPUS</span></div>
+  <div class="showcase-copy">
+    <p class="kicker">FPT UNIVERSITY · HÒA LẠC</p>
+    <h1 id="showcase-title">Có mặt đúng lúc.<br><em>Xác thực đúng người.</em></h1>
+    <p>Điểm danh theo thời khóa biểu bằng khuôn mặt, kiểm tra cử chỉ sống và ràng buộc với chính tài khoản sinh viên.</p>
+    <div class="trust-grid">
+      <article><span>01</span><strong>Một khuôn mặt</strong><small>Loại khung hình có nhiều người</small></article>
+      <article><span>02</span><strong>Ba lần khớp</strong><small>Tránh chấp nhận từ một khung hình</small></article>
+      <article><span>03</span><strong>Active liveness</strong><small>Chớp mắt hoặc mỉm cười ngẫu nhiên</small></article>
+    </div>
+  </div>
+  <div class="showcase-foot"><span>FACE ATTENDANCE / 2026</span><span>PRIVATE DEMONSTRATION</span></div>
+</section>
+
+<section class="login-panel" aria-labelledby="login-title">
+  <button class="icon-button theme-toggle login-theme" type="button" aria-label="Chuyển giao diện sáng/tối">◐</button>
+  <div class="login-panel-inner">
+    <div class="mobile-logo"><img src="{{ url_for('static', filename='fpt-university-official.png') }}" alt="FPT University"></div>
+    <p class="eyebrow">CổNG ĐIỂM DANH</p>
+    <h2 id="login-title">Chào mừng bạn trở lại</h2>
+    <p class="muted">Nhập email và mật khẩu được cấp. Nhận diện khuôn mặt chỉ được dùng khi bạn bắt đầu điểm danh.</p>
+    {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" class="login-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Email FPT
+        <input type="email" name="email" autocomplete="username" placeholder="ten.sinhvien@fpt.edu.vn" required autofocus>
+      </label>
+      <label>Mật khẩu
+        <span class="password-field"><input type="password" name="password" autocomplete="current-password" placeholder="Nhập mật khẩu" required><button type="button" class="password-toggle" aria-label="Hiện mật khẩu">Hiện</button></span>
+      </label>
+      <div class="form-meta"><label class="check-label"><input type="checkbox" checked> Ghi nhớ trên thiết bị này</label><span>Tài khoản do nhà trường cấp</span></div>
+      <button class="button primary wide" type="submit">Đăng nhập <span>→</span></button>
+    </form>
+    <div class="demo-box">
+      <div><strong>Tài khoản demo</strong><small>Bấm để điền nhanh</small></div>
+      <button type="button" data-demo="student1@fpt.edu.vn|FPTU@2026"><span><b>SV</b>Sinh viên</span><code>student1@fpt.edu.vn</code></button>
+      <button type="button" data-demo="lecturer@fpt.edu.vn|Lecturer@2026"><span><b>GV</b>Giảng viên</span><code>lecturer@fpt.edu.vn</code></button>
+    </div>
+    <p class="login-help">Cần hỗ trợ? Liên hệ <a href="mailto:dichvusinhvien@fe.edu.vn">Phòng Dịch vụ Sinh viên</a></p>
+  </div>
+</section>
+{% endblock %}
