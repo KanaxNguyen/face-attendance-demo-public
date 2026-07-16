@@ -1,13 +1,68 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Student · Face Attendance</title><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}"></head>
-<body data-role="student">
-<header class="topbar"><a class="brand" href="/student"><span>FA</span> Face Attendance</a><div class="user-area"><span class="role student">Student</span><b>{{ profile.full_name }}</b><a href="/logout">Log out</a></div></header>
-<main class="content standalone"><div id="flash" class="alert" hidden></div><div class="page-heading"><div><p class="eyebrow">Student portal</p><h1>Hello, {{ profile.full_name }}</h1><p>{{ profile.student_code }} · {{ profile.class_code or 'No class assigned' }} · Face identity {{ profile.face_identity or 'not mapped' }}</p></div></div>
-<div class="stats-grid"><article><span>Completed sessions</span><strong>{{ history.stats.total }}</strong></article><article><span>Present</span><strong>{{ history.stats.present }}</strong></article><article><span>Absent</span><strong>{{ history.stats.absent }}</strong></article><article class="accent"><span>Attendance</span><strong>{{ history.stats.percentage }}%</strong></article></div>
-<div class="student-grid">
-  <section class="panel"><div class="section-heading"><div><p class="eyebrow">Check in</p><h2>Active sessions</h2></div></div>{% if active_sessions %}<label>Select session<select id="student-session">{% for s in active_sessions %}<option value="{{ s.id }}">{{ s.subject_name }} · {{ s.class_code }} · {{ s.start_time }}</option>{% endfor %}</select></label><button id="camera-button" class="button primary wide">Enable camera and attend</button>{% else %}<div class="empty-state"><strong>No open attendance session</strong><p>Your teacher must open a session for your class first.</p></div>{% endif %}
-    <div class="video-shell student-camera"><video id="video" autoplay muted playsinline></video><canvas id="capture-canvas" hidden></canvas><div id="camera-placeholder" class="camera-placeholder">Camera is off</div><div id="processing-indicator" class="processing" hidden>Processing…</div></div>
-    <div id="recognition-card" class="recognition neutral" data-required="{{ required_frames }}"><strong id="status-label">READY</strong><span id="student-name">Waiting for camera</span><span id="similarity">—</span><p id="guidance">Three consistent valid frames are required.</p><div class="progress"><i id="confirmation-progress"></i></div><small id="frame-count">0 / {{ required_frames }}</small></div>
-  </section>
-  <section class="panel"><h2>My attendance history</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Subject</th><th>Status</th><th>Check-in</th><th>Similarity</th></tr></thead><tbody>{% for r in history.records %}<tr><td>{{ r.session_date }}</td><td>{{ r.subject_name }}</td><td><span class="status {{ 'success' if r.status=='PRESENT' else 'danger' }}">{{ r.status }}</span></td><td>{{ r.check_in_time or '—' }}</td><td>{{ ('%.1f%%'|format(r.similarity*100)) if r.similarity is not none else '—' }}</td></tr>{% else %}<tr><td colspan="5" class="empty">No completed sessions yet.</td></tr>{% endfor %}</tbody></table></div></section>
-</div></main><script src="{{ url_for('static',filename='app.js') }}" defer></script></body></html>
+{% extends "base.html" %}
+{% block title %}Tổng quan sinh viên · FPTU Face Attendance{% endblock %}
+{% block role %}student{% endblock %}
+{% block student_home_active %}active{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div><p class="eyebrow">STUDENT PORTAL</p><h1>Xin chào, {{ profile.full_name.split()[-1] }}</h1><p>{{ profile.student_code }} · {{ profile.cohort }} · {{ profile.campus }}</p></div>
+  <button id="sync-button" class="sync-chip" type="button"><span class="status-dot"></span><span><strong>Đã đồng bộ lịch FAP</strong><small>Demo · 16/07/2026 06:45</small></span><b>↻</b></button>
+</section>
+
+{% if dashboard.current %}
+<section class="current-class" aria-labelledby="current-title">
+  <div class="current-accent"><span>ĐANG MỞ</span><b>Slot {{ dashboard.current.slot_number }}</b></div>
+  <div class="current-main">
+    <p class="eyebrow">BUỔI HỌC HIỆN TẠI</p>
+    <h2 id="current-title">{{ dashboard.current.subject_code }} <span>{{ dashboard.current.subject_name }}</span></h2>
+    <div class="class-meta"><span><b>Thứ Năm, 16/07</b> Ngày học</span><span><b>{{ dashboard.current.start_time }}–{{ dashboard.current.end_time }}</b> Thời gian</span><span><b>{{ dashboard.current.room }}</b> Phòng học</span><span><b>{{ dashboard.current.teacher_name }}</b> Giảng viên</span></div>
+  </div>
+  <div class="current-action">
+    {% if dashboard.current.attendance_id %}
+      <span class="status-badge {{ 'success' if dashboard.current.attendance_state == 'PRESENT' else 'danger' }}">{{ 'Đã có mặt' if dashboard.current.attendance_state == 'PRESENT' else 'Đã đánh dấu vắng' }}</span><a class="button secondary" href="/attendance/{{ dashboard.current.id }}">Xem kết quả</a>
+    {% else %}
+      <span class="time-note">Phiên điểm danh đang sẵn sàng</span><a class="button primary" href="/attendance/{{ dashboard.current.id }}">Bắt đầu điểm danh <span>→</span></a><small>Mất khoảng 20–30 giây</small>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+
+<section class="stats-grid" aria-label="Thống kê điểm danh">
+  <article><span>Buổi đã hoàn thành</span><strong>{{ dashboard.stats.completed }}</strong><small>Tuần 13–19/07</small></article>
+  <article><span>Có mặt</span><strong>{{ dashboard.stats.present }}</strong><small class="positive">Không có buổi muộn</small></article>
+  <article><span>Vắng mặt</span><strong>{{ dashboard.stats.absent }}</strong><small>Trong các buổi đã chốt</small></article>
+  <article class="featured"><span>Tỷ lệ chuyên cần</span><strong>{{ dashboard.stats.percentage }}%</strong><progress class="mini-progress" value="{{ dashboard.stats.percentage }}" max="100" aria-label="Tỷ lệ chuyên cần {{ dashboard.stats.percentage }}%"></progress></article>
+</section>
+
+<section id="timetable" class="panel schedule-panel">
+  <div class="section-heading"><div><p class="eyebrow">LỊCH CÁ NHÂN</p><h2>Thời khóa biểu tuần này</h2></div><div class="week-picker"><button aria-label="Tuần trước">‹</button><strong>13/07 – 19/07/2026</strong><button aria-label="Tuần sau">›</button></div></div>
+  <div class="week-grid">
+    {% set days = [('2026-07-13','Thứ Hai','13'),('2026-07-14','Thứ Ba','14'),('2026-07-15','Thứ Tư','15'),('2026-07-16','Thứ Năm','16'),('2026-07-17','Thứ Sáu','17')] %}
+    {% for date,label,number in days %}
+    <article class="day-column {{ 'today' if date == '2026-07-16' else '' }}">
+      <header><span>{{ label }}</span><strong>{{ number }}</strong>{% if date == '2026-07-16' %}<small>Hôm nay</small>{% endif %}</header>
+      <div class="day-body">
+      {% set ns = namespace(found=false) %}
+      {% for item in dashboard.schedule if item.session_date == date %}
+        {% set ns.found = true %}
+        <div class="schedule-card {{ item.attendance_state|lower }}">
+          <div><strong>{{ item.subject_code }}</strong><span class="state-dot"></span></div>
+          <p>{{ item.start_time }}–{{ item.end_time }} · Slot {{ item.slot_number }}</p>
+          <p>{{ item.room }} · {{ item.class_group }}</p>
+          <span class="card-status">{% if item.attendance_state == 'PRESENT' %}Đã điểm danh{% elif item.attendance_state == 'ABSENT' %}Vắng{% elif item.attendance_state == 'OPEN' %}Đang mở{% else %}Sắp tới{% endif %}</span>
+        </div>
+      {% endfor %}
+      {% if not ns.found %}<div class="no-class"><span>—</span><small>Không có lịch</small></div>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  <div class="schedule-legend"><span><i class="green"></i>Đã điểm danh</span><span><i class="orange"></i>Đang mở</span><span><i class="gray"></i>Sắp tới</span></div>
+</section>
+
+<section id="history" class="panel history-panel">
+  <div class="section-heading"><div><p class="eyebrow">LỊCH SỬ</p><h2>Kết quả điểm danh</h2></div><span class="privacy-label">Dữ liệu khuôn mặt không hiển thị</span></div>
+  <div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Môn học</th><th>Buổi học</th><th>Trạng thái</th><th>Thời điểm</th><th>Xác thực</th></tr></thead><tbody>
+    {% for item in dashboard.schedule|reverse if item.status == 'CLOSED' %}<tr><td>{{ item.session_date[8:10] }}/{{ item.session_date[5:7] }}/{{ item.session_date[:4] }}</td><td><strong>{{ item.subject_code }}</strong><small>{{ item.subject_name }}</small></td><td>Slot {{ item.slot_number }} · {{ item.room }}</td><td><span class="status-badge {{ 'success' if item.attendance_state == 'PRESENT' else 'danger' }}">{{ 'Có mặt' if item.attendance_state == 'PRESENT' else 'Vắng' }}</span></td><td>{{ item.checked_in_at[11:16] if item.checked_in_at else '—' }}</td><td>{{ ('%.1f'|format(item.similarity * 100)) + '% · Liveness' if item.similarity else '—' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}

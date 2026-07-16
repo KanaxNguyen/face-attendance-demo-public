@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}FPTU Face Attendance{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body data-role="{% block role %}public{% endblock %}" data-demo-mode="{{ 1 if demo_mode else 0 }}" {% block body_data %}{% endblock %}>
+  <a class="skip-link" href="#main-content">Bỏ qua thanh điều hướng</a>
+  {% if profile %}
+  <header class="app-header">
+    <a class="brand" href="/{{ 'teacher' if profile.teacher_code is defined else 'student' }}" aria-label="FPT University Attendance">
+      <img src="{{ url_for('static', filename='fpt-university-official.png') }}" alt="FPT University">
+      <span></span>
+      <strong>Face Attendance</strong>
+    </a>
+    <div class="header-context">
+      <span class="status-dot"></span>
+      <div><strong>Hòa Lạc Campus</strong><small>Hệ thống demo nội bộ</small></div>
+    </div>
+    <div class="header-actions">
+      {% if demo_mode %}<button id="demo-reset-button" class="icon-button demo-reset-button" type="button" aria-label="Reset toàn bộ dữ liệu điểm danh demo" title="Reset toàn bộ điểm danh ở portal sinh viên và giảng viên">↺</button>{% endif %}
+      <button class="icon-button theme-toggle" type="button" aria-label="Chuyển giao diện sáng/tối" title="Chuyển giao diện sáng/tối">◐</button>
+      <div class="user-chip"><span>{{ profile.full_name[:1] }}</span><div><strong>{{ profile.full_name }}</strong><small>{{ profile.student_code if profile.student_code is defined else profile.teacher_code }}</small></div></div>
+      <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="text-button" type="submit">Đăng xuất</button></form>
+    </div>
+  </header>
+  <nav class="app-nav" aria-label="Điều hướng chính">
+    {% if profile.student_code is defined %}
+      <a class="{% block student_home_active %}{% endblock %}" href="/student">Tổng quan</a>
+      <a href="/student#timetable">Thời khóa biểu</a>
+      <a href="/student#history">Lịch sử điểm danh</a>
+    {% else %}
+      <a class="active" href="/teacher">Lớp học tuần này</a>
+      <a href="/teacher#monitor">Theo dõi điểm danh</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+  <main id="main-content" class="{% block main_class %}page-shell{% endblock %}">{% block content %}{% endblock %}</main>
+  {% if profile %}<footer class="app-footer"><span>FPT University · Face Attendance Demo</span><span>Không kết nối FAP thật · Ảnh yêu cầu thủ công tự xóa sau khi duyệt</span></footer>{% endif %}
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>

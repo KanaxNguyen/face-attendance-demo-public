@@ -6,7 +6,13 @@ venv/
 data/attendance.csv
 data/*.csv
 data/attendance.db
+data/enrollment_frames/
+data/enrollment_videos/
+data/manual_requests/
+data/attendance_snapshots/
+models/student_database.before_*.pkl
 models/*.pkl
+models/reference_faces/
 .DS_Store
 .pytest_cache/
 *.log
