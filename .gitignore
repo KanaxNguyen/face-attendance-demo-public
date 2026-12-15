@@ -10,3 +10,7 @@ models/*.pkl
 .DS_Store
 .pytest_cache/
 *.log
+models/onnx/
+.cache/
+.claude/
+bench/results/raw/

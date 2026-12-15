@@ -15,11 +15,17 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Callable
 
+import time
+
+import numpy as np
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from PIL import Image, UnidentifiedImageError
 
 import database as db
-from face_recognition import SIMILARITY_MARGIN, load_face_models, load_gallery, load_threshold, recognize_face
+from face_recognition import (SIMILARITY_MARGIN, analyze_face, find_top_matches, load_gallery, load_threshold,
+                              match_embedding, recognize_face)
+from fa_edge.liveness import INSTRUCTIONS, ChallengeStore, FrameObservation, LivenessConfig
+from fa_edge.location import evaluate_access, parse_cidrs, resolve_client_ip
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -44,16 +50,31 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
 )
 
-logger.info("Loading MTCNN, FaceNet, gallery, and threshold once at startup...")
-MTCNN_MODEL, FACENET_MODEL, DEVICE = load_face_models()
-GALLERY = load_gallery(MODELS_DIR / "student_database.pkl")
-THRESHOLD = load_threshold(MODELS_DIR / "optimal_threshold.pkl")
+TESTING = os.getenv("FA_TESTING") == "1"  # unit tests inject fakes instead of loading models
+TRUSTED_PROXIES = parse_cidrs(os.getenv("TRUSTED_PROXIES", ""))  # e.g. "127.0.0.1/32" behind nginx on the same box
+
+if TESTING:
+    PIPELINE = LANDMARKER = None
+    GALLERY: dict[str, np.ndarray] = {name: np.eye(512, dtype=np.float32)[i] for i, name in enumerate(("Test_Alice", "Test_Bob"))}
+    THRESHOLD = 0.6
+else:
+    from fa_edge.landmarks import FaceMeshLandmarker
+    from fa_edge.pipelines import make_pipeline
+
+    logger.info("Loading detector, FaceNet (%s backend), face-mesh, gallery, and threshold once at startup...",
+                os.getenv("FA_BACKEND", "torch"))
+    PIPELINE = make_pipeline()
+    LANDMARKER = FaceMeshLandmarker()
+    GALLERY = load_gallery(MODELS_DIR / "student_database.pkl")
+    THRESHOLD = load_threshold(MODELS_DIR / "optimal_threshold.pkl")
 db.initialize_database(GALLERY.keys())
-logger.info("Recognition ready on %s with %d identities (threshold %.2f).", DEVICE, len(GALLERY), THRESHOLD)
+logger.info("Recognition ready (%s) with %d identities (threshold %.2f).",
+            getattr(PIPELINE, "name", "test"), len(GALLERY), THRESHOLD)
 
 _model_lock = threading.Lock()
 _state_lock = threading.RLock()
 _recognition_states: dict[str, dict[str, Any]] = {}
+LIVENESS = ChallengeStore(LivenessConfig())
 
 
 def json_error(message: str, status_code: int = 400, code: str = "ERROR"):
@@ -136,7 +157,7 @@ def _can_access_session(session_id: int) -> dict[str, Any]:
     raise PermissionError("This attendance session is outside your assigned scope.")
 
 
-def _decode_browser_image(payload: object) -> Image.Image:
+def _decode_browser_image(payload: object) -> np.ndarray:
     if not isinstance(payload, str) or not payload.strip():
         raise ValueError("A non-empty base64 image is required.")
     encoded = payload.split(",", 1)[1] if payload.startswith("data:") and "," in payload else payload
@@ -155,7 +176,7 @@ def _decode_browser_image(payload: object) -> Image.Image:
                 raise ValueError("Image dimensions are too small.")
             if image.width * image.height > 16_000_000:
                 raise ValueError("Image dimensions are too large.")
-            return image.copy()
+            return np.asarray(image).copy()
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("Uploaded data is not a supported image.") from exc
 
@@ -279,6 +300,7 @@ def api_reset_demo():
     db.reset_demo_data(GALLERY.keys())
     with _state_lock:
         _recognition_states.clear()
+    LIVENESS.clear()
     session.clear()
     return jsonify(status="OK", message="Demo data reset. Please sign in again.")
 
@@ -329,6 +351,8 @@ def api_attendance(session_id: int):
     if session["role"] == "STUDENT":
         student_id = _student()["id"]
         roster["records"] = [item for item in roster["records"] if item["student_id"] == student_id]
+    else:
+        roster["attempts"] = db.recent_attempts(session_id)
     return jsonify(roster)
 
 
@@ -355,8 +379,9 @@ def api_delete_attendance(record_id: int):
 
 
 @app.post("/api/recognize")
-@role_required("TEACHER", "STUDENT")
+@role_required("TEACHER")
 def api_recognize():
+    """Supervised kiosk mode on the teacher's device. Students must use /api/checkin/* (liveness)."""
     data = _body(); _required(data, "session_id", "image")
     session_id = int(data["session_id"])
     attendance_session = _can_access_session(session_id)
@@ -364,7 +389,7 @@ def api_recognize():
         return jsonify(status="SESSION_CLOSED", message="This attendance session is not open.")
     image = _decode_browser_image(data["image"])
     with _model_lock:
-        result = recognize_face(image, MTCNN_MODEL, FACENET_MODEL, DEVICE, GALLERY, THRESHOLD, SIMILARITY_MARGIN)
+        result = recognize_face(image, PIPELINE, GALLERY, THRESHOLD, SIMILARITY_MARGIN)
     state_key = f"{session['user_id']}:{session_id}"
     if result["status"] != "RECOGNIZED":
         with _state_lock:
@@ -374,11 +399,6 @@ def api_recognize():
     matched = db.student_for_identity(result["student_name"])
     if not matched:
         return jsonify(status="UNKNOWN", message="Recognized identity is not mapped to an active student.")
-    if session["role"] == "STUDENT" and matched["id"] != _student()["id"]:
-        with _state_lock:
-            _recognition_states.pop(state_key, None)
-        return jsonify(status="UNKNOWN", message="The recognized face does not match the signed-in student.")
-
     identity = result["student_name"]
     with _state_lock:
         state = _recognition_states.setdefault(state_key, {"identity": None, "count": 0})
@@ -400,6 +420,168 @@ def api_recognize():
         with _state_lock:
             _recognition_states.pop(state_key, None)
     return jsonify(result)
+
+
+# ---------------------------------------------------------------- location / network policy
+
+def client_ip() -> str | None:
+    """Server-observed client address. X-Forwarded-For is honoured only from TRUSTED_PROXIES."""
+    return resolve_client_ip(request.remote_addr, request.headers.get("X-Forwarded-For"), TRUSTED_PROXIES)
+
+
+def _can_manage_class(class_id: int) -> None:
+    if session["role"] == "ADMIN":
+        return
+    if not any(item["id"] == class_id for item in db.list_classes(_teacher()["id"])):
+        raise PermissionError("This class is not assigned to you.")
+
+
+def _validate_policy(data: dict[str, Any]) -> dict[str, Any]:
+    def number(name: str, low: float, high: float) -> float:
+        try:
+            value = float(data.get(name))
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be a number") from None
+        if not np.isfinite(value) or not low <= value <= high:
+            raise ValueError(f"{name} must be between {low:g} and {high:g}")
+        return value
+
+    policy: dict[str, Any] = {
+        "require_location": int(bool(data.get("require_location"))),
+        "require_network": int(bool(data.get("require_network"))),
+        "geo_lat": None, "geo_lon": None, "geo_radius_m": None,
+        "max_accuracy_m": number("max_accuracy_m", 5, 1000) if data.get("max_accuracy_m") not in (None, "") else 100.0,
+    }
+    if policy["require_location"]:
+        policy.update(geo_lat=number("geo_lat", -90, 90), geo_lon=number("geo_lon", -180, 180),
+                      geo_radius_m=number("geo_radius_m", 10, 5000))
+    cidrs = parse_cidrs(str(data.get("allowed_cidrs") or ""))
+    if policy["require_network"] and not cidrs:
+        raise ValueError("Add at least one allowed network (CIDR) or disable the network check.")
+    policy["allowed_cidrs"] = ", ".join(str(net) for net in cidrs)
+    return policy
+
+
+@app.get("/api/classes/<int:class_id>/policy")
+@role_required("ADMIN", "TEACHER")
+def api_get_policy(class_id: int):
+    _can_manage_class(class_id)
+    return jsonify(status="OK", policy=db.get_class_policy(class_id), your_ip=client_ip())
+
+
+@app.put("/api/classes/<int:class_id>/policy")
+@role_required("ADMIN", "TEACHER")
+def api_put_policy(class_id: int):
+    _can_manage_class(class_id)
+    db.save_class_policy(class_id, _validate_policy(_body()))
+    return jsonify(status="OK", message="Check-in policy saved.", policy=db.get_class_policy(class_id))
+
+
+# ---------------------------------------------------------------- student check-in with liveness
+
+def observe_frame(rgb: np.ndarray, own_identity: str | None) -> FrameObservation:
+    """Run detector, FaceNet and face-mesh on one in-memory frame. Nothing is stored."""
+    from fa_edge.landmarks import signals_from_landmarks
+
+    face = analyze_face(rgb, PIPELINE)
+    if face["status"] != "OK":
+        return FrameObservation(face_count=int(face["face_count"]))
+    meshes = LANDMARKER.detect(rgb)
+    if len(meshes) > 1:
+        return FrameObservation(face_count=len(meshes))
+    if not meshes:
+        return FrameObservation(face_count=0)
+    embedding = face["embedding"]
+    match = match_embedding(embedding, GALLERY, THRESHOLD, SIMILARITY_MARGIN)
+    own_similarity = float(GALLERY[own_identity] @ embedding) if own_identity in GALLERY else None
+    recognized = match["status"] == "RECOGNIZED"
+    return FrameObservation(
+        face_count=1, signals=signals_from_landmarks(meshes[0]), embedding=embedding,
+        identity_match=recognized and match["student_name"] == own_identity,
+        other_identity=recognized and match["student_name"] != own_identity,
+        similarity=own_similarity, quality_ok=bool(face["quality"]["ok"]),
+    )
+
+
+def _checkin_context(session_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    attendance_session = _can_access_session(session_id)
+    return attendance_session, _student()
+
+
+def _finish(session_id: int, student_id: int, payload: dict[str, Any], reason: str | None = None):
+    db.log_checkin_attempt(session_id, student_id, payload["status"], reason or payload.get("reason"))
+    return jsonify(payload)
+
+
+@app.post("/api/checkin/start")
+@role_required("STUDENT")
+def api_checkin_start():
+    data = _body(); _required(data, "session_id")
+    session_id = int(data["session_id"])
+    attendance_session, student = _checkin_context(session_id)
+    if attendance_session["status"] != "OPEN":
+        return jsonify(status="SESSION_CLOSED", message="This attendance session is not open.")
+    if not student.get("face_identity"):
+        return jsonify(status="UNKNOWN", message="Your account has no enrolled face identity. Contact the administrator.")
+    if db.has_attendance(session_id, student["id"]):
+        return jsonify(status="ALREADY_ATTENDED", message="Attendance was already recorded for this session.")
+    access = evaluate_access(db.get_class_policy(attendance_session["class_id"]), client_ip(),
+                             data.get("lat"), data.get("lon"), data.get("accuracy"))
+    if access["status"] != "OK":
+        return _finish(session_id, student["id"], {k: v for k, v in access.items()})
+    item = LIVENESS.issue(f"{session['user_id']}:{session_id}")
+    return jsonify(status="CHALLENGE_ISSUED", nonce=item.nonce, expires_in=int(item.config.ttl_seconds),
+                   challenges=[{"code": c, "instruction": INSTRUCTIONS[c]} for c in item.challenges],
+                   baseline_frames=item.config.baseline_frames, checks=access.get("checks", []),
+                   message="Look straight at the camera, then follow the instructions.")
+
+
+@app.post("/api/checkin/frame")
+@role_required("STUDENT")
+def api_checkin_frame():
+    data = _body(); _required(data, "session_id", "nonce", "image")
+    session_id = int(data["session_id"])
+    attendance_session, student = _checkin_context(session_id)
+    item, error = LIVENESS.get(str(data["nonce"]), f"{session['user_id']}:{session_id}")
+    if error:
+        messages = {"INVALID_NONCE": "Unknown or already used challenge. Start again.",
+                    "CHALLENGE_EXPIRED": "The challenge expired. Start again."}
+        if error == "CHALLENGE_EXPIRED":
+            return _finish(session_id, student["id"], {"status": error, "message": messages[error]})
+        return jsonify(status=error, message=messages[error])
+    if attendance_session["status"] != "OPEN":
+        LIVENESS.discard(item.nonce)
+        return jsonify(status="SESSION_CLOSED", message="This attendance session is not open.")
+    # The network check is repeated on every frame: it is server-observed and cheap.
+    policy = db.get_class_policy(attendance_session["class_id"])
+    if policy and policy.get("require_network"):
+        network = evaluate_access({"require_network": 1, "allowed_cidrs": policy["allowed_cidrs"]}, client_ip(), None, None, None)
+        if network["status"] != "OK":
+            LIVENESS.discard(item.nonce)
+            return _finish(session_id, student["id"], network)
+
+    rgb = _decode_browser_image(data["image"])
+    started = time.perf_counter()
+    with _model_lock:
+        observation = observe_frame(rgb, student.get("face_identity"))
+    del rgb  # frames are never persisted
+    result = item.update(observation)
+    result["server_ms"] = round((time.perf_counter() - started) * 1000, 1)
+    if result["status"] == "LIVENESS_FAILED":
+        LIVENESS.discard(item.nonce)
+        return _finish(session_id, student["id"], result)
+    if result["status"] != "LIVENESS_PASSED":
+        return jsonify(result)
+    LIVENESS.discard(item.nonce)
+    try:
+        created, record = db.record_face_attendance(session_id, student["id"], float(result["similarity"]))
+    except RuntimeError:
+        return jsonify(status="SESSION_CLOSED", message="This attendance session is closed.")
+    if not created:
+        return jsonify(status="ALREADY_ATTENDED", message="Attendance was already recorded for this session.")
+    payload = {"status": "CHECKED_IN", "message": "Liveness confirmed. Attendance recorded.",
+               "similarity": result["similarity"], "record": record, "server_ms": result["server_ms"]}
+    return _finish(session_id, student["id"], payload)
 
 
 @app.get("/api/student/history")

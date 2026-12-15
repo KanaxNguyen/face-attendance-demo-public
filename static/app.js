@@ -169,6 +169,82 @@ async function captureLoop() {
 }
 
 cameraButton?.addEventListener("click", startCamera);
+
+/* ---------- student check-in: location + network + server-side liveness ---------- */
+let checkin = null;  // { nonce, challenges, stream, timer, busy }
+const checkinButton = document.getElementById("checkin-button");
+
+function getLocation() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) { resolve({}); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+      () => resolve({}), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  });
+}
+
+function renderCheckin(result) {
+  const card = document.getElementById("recognition-card");
+  if (!card) return;
+  const status = result.status || "ERROR";
+  card.className = `recognition ${status.toLowerCase()}`;
+  document.getElementById("status-label").textContent = status.replaceAll("_", " ");
+  if (result.instruction || result.status === "CHALLENGE_ISSUED") document.getElementById("challenge-instruction").textContent = result.instruction || "Look straight at the camera";
+  if (status === "CHECKED_IN") document.getElementById("challenge-instruction").textContent = "Attendance recorded ✓";
+  document.getElementById("guidance").textContent = result.message || "";
+  const list = document.getElementById("challenge-list");
+  if (checkin && list) {
+    const step = status === "CHECKED_IN" ? checkin.challenges.length : (result.phase === "CHALLENGE" ? Number(result.step || 0) : -1);
+    list.replaceChildren(...checkin.challenges.map((c, i) => { const li = document.createElement("li"); li.textContent = c.instruction; if (i < step) li.className = "done"; else if (i === step) li.className = "current"; return li; }));
+    const done = Math.max(0, step);
+    document.getElementById("frame-count").textContent = `${done} / ${checkin.challenges.length}`;
+    document.getElementById("confirmation-progress").style.width = `${Math.min(100, done / checkin.challenges.length * 100)}%`;
+  }
+}
+
+function stopCheckin() {
+  if (!checkin) return;
+  clearTimeout(checkin.timer); checkin.stream?.getTracks().forEach((t) => t.stop());
+  if (video) video.srcObject = null; if (placeholder) placeholder.hidden = false;
+  checkin = null; if (checkinButton) { checkinButton.disabled = false; checkinButton.textContent = "Start check-in (location + liveness)"; }
+}
+
+async function checkinLoop() {
+  if (!checkin) return;
+  if (!checkin.busy && video.readyState >= 2) {
+    checkin.busy = true; processing.hidden = false;
+    try {
+      canvas.width = video.videoWidth || 640; canvas.height = video.videoHeight || 480;
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      const image = canvas.toDataURL("image/jpeg", 0.85);
+      const result = await api("/api/checkin/frame", { method: "POST", body: { session_id: currentSessionId, nonce: checkin.nonce, image } });
+      renderCheckin(result);
+      if (!["LIVENESS_IN_PROGRESS"].includes(result.status)) { stopCheckin(); if (result.status === "CHECKED_IN") window.setTimeout(() => location.reload(), 2500); return; }
+    } catch (error) { renderCheckin({ status: "ERROR", message: error.message }); stopCheckin(); return; }
+    finally { if (checkin) checkin.busy = false; processing.hidden = true; }
+  }
+  if (checkin) checkin.timer = setTimeout(checkinLoop, 150);
+}
+
+async function startCheckin() {
+  if (!currentSessionId) { notify("Select an open attendance session first.", "warning"); return; }
+  if (checkin) { stopCheckin(); return; }
+  checkinButton.disabled = true; checkinButton.textContent = "Checking location…";
+  try {
+    const where = await getLocation();
+    const start = await api("/api/checkin/start", { method: "POST", body: { session_id: currentSessionId, ...where } });
+    if (start.status !== "CHALLENGE_ISSUED") { renderCheckin(start); checkinButton.disabled = false; checkinButton.textContent = "Start check-in (location + liveness)"; return; }
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    checkin = { nonce: start.nonce, challenges: start.challenges, stream, timer: null, busy: false };
+    video.srcObject = stream; await video.play(); placeholder.hidden = true;
+    checkinButton.disabled = false; checkinButton.textContent = "Cancel";
+    renderCheckin({ ...start, phase: "BASELINE" });
+    checkinLoop();
+  } catch (error) { notify(error.message, "error"); stopCheckin(); }
+}
+
+checkinButton?.addEventListener("click", startCheckin);
+window.addEventListener("beforeunload", stopCheckin);
 window.addEventListener("beforeunload", stopCamera);
 
 function makeStat(label, value) {
@@ -181,6 +257,8 @@ async function loadAttendance(sessionId) {
     const data = await api(`/api/attendance/${sessionId}`);
     const stats = document.getElementById("session-stats");
     if (stats) stats.replaceChildren(makeStat("Total", data.stats.total), makeStat("Present", data.stats.present), makeStat("Absent", data.stats.absent), makeStat("Rate", `${data.stats.percentage}%`));
+    const attempts = document.getElementById("attempts-body");
+    if (attempts && data.attempts) attempts.replaceChildren(...data.attempts.map((a) => { const row = document.createElement("tr"); [a.created_at, `${a.student_code} · ${a.full_name}`, a.status, a.reason || "—"].forEach((v) => { const cell = document.createElement("td"); cell.textContent = v; row.appendChild(cell); }); return row; }));
     const body = document.getElementById("attendance-body");
     if (body) {
       body.replaceChildren(...data.records.map((record) => {
@@ -211,5 +289,35 @@ if (role === "teacher") {
 
 if (role === "student") {
   const selector = document.getElementById("student-session");
-  if (selector) { currentSessionId = Number(selector.value); selector.onchange = () => { stopCamera(); currentSessionId = Number(selector.value); }; }
+  if (selector) { currentSessionId = Number(selector.value); selector.onchange = () => { stopCheckin(); currentSessionId = Number(selector.value); }; }
+}
+
+if (role === "teacher") {
+  const policyForm = document.getElementById("policy-form");
+  const loadPolicy = async () => {
+    const classId = policyForm.elements.class_id.value; if (!classId) return;
+    try {
+      const data = await api(`/api/classes/${classId}/policy`); const p = data.policy || {};
+      policyForm.elements.require_location.checked = !!p.require_location; policyForm.elements.require_network.checked = !!p.require_network;
+      policyForm.elements.geo_lat.value = p.geo_lat ?? ""; policyForm.elements.geo_lon.value = p.geo_lon ?? "";
+      policyForm.elements.geo_radius_m.value = p.geo_radius_m ?? 150; policyForm.elements.max_accuracy_m.value = p.max_accuracy_m ?? 100;
+      policyForm.elements.allowed_cidrs.value = p.allowed_cidrs || "";
+      document.getElementById("your-ip").textContent = `The server currently sees your address as ${data.your_ip || "unknown"}.`;
+    } catch (error) { notify(error.message, "error"); }
+  };
+  if (policyForm) {
+    policyForm.elements.class_id.onchange = loadPolicy; loadPolicy();
+    document.getElementById("use-my-location").onclick = async () => {
+      const where = await getLocation();
+      if (where.lat == null) { notify("Location unavailable or permission denied.", "error"); return; }
+      policyForm.elements.geo_lat.value = where.lat.toFixed(6); policyForm.elements.geo_lon.value = where.lon.toFixed(6);
+      notify(`Centre set (reported accuracy ${Math.round(where.accuracy)} m).`);
+    };
+    policyForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const f = policyForm.elements;
+      const body = { require_location: f.require_location.checked, require_network: f.require_network.checked, geo_lat: f.geo_lat.value, geo_lon: f.geo_lon.value, geo_radius_m: f.geo_radius_m.value, max_accuracy_m: f.max_accuracy_m.value, allowed_cidrs: f.allowed_cidrs.value };
+      try { const r = await api(`/api/classes/${f.class_id.value}/policy`, { method: "PUT", body }); notify(r.message); } catch (error) { notify(error.message, "error"); }
+    };
+  }
 }

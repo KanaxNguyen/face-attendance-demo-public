@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime
@@ -11,7 +12,7 @@ from typing import Any, Iterable
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
-DB_PATH = Path(__file__).resolve().parent / "data" / "attendance.db"
+DB_PATH = Path(os.getenv("FA_DB_PATH") or Path(__file__).resolve().parent / "data" / "attendance.db")
 
 
 def _connect() -> sqlite3.Connection:
@@ -91,7 +92,27 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     status TEXT NOT NULL CHECK (status IN ('PRESENT','ABSENT')),
     UNIQUE (session_id, student_id)
 );
+CREATE TABLE IF NOT EXISTS class_policies (
+    class_id INTEGER PRIMARY KEY REFERENCES classes(id) ON DELETE CASCADE,
+    require_location INTEGER NOT NULL DEFAULT 0 CHECK (require_location IN (0,1)),
+    geo_lat REAL,
+    geo_lon REAL,
+    geo_radius_m REAL,
+    max_accuracy_m REAL NOT NULL DEFAULT 100,
+    require_network INTEGER NOT NULL DEFAULT 0 CHECK (require_network IN (0,1)),
+    allowed_cidrs TEXT NOT NULL DEFAULT '',
+    updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS checkin_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES attendance_sessions(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    reason TEXT,
+    created_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_sessions_class ON attendance_sessions(class_id);
+CREATE INDEX IF NOT EXISTS idx_attempts_session ON checkin_attempts(session_id);
 CREATE INDEX IF NOT EXISTS idx_records_session ON attendance_records(session_id);
 """
 
@@ -143,7 +164,8 @@ def initialize_database(identities: Iterable[str]) -> None:
 def reset_demo_data(identities: Iterable[str]) -> None:
     with connection() as db:
         db.executescript(
-            """DELETE FROM attendance_records; DELETE FROM attendance_sessions;
+            """DELETE FROM checkin_attempts; DELETE FROM class_policies;
+            DELETE FROM attendance_records; DELETE FROM attendance_sessions;
             DELETE FROM class_students; DELETE FROM students; DELETE FROM classes;
             DELETE FROM teachers; DELETE FROM users; DELETE FROM sqlite_sequence;"""
         )
@@ -461,3 +483,43 @@ def student_history(student_id: int) -> dict[str, Any]:
 
 def student_for_identity(identity: str) -> dict[str, Any] | None:
     return _row("SELECT * FROM students WHERE face_identity=? AND active=1", (identity,))
+
+
+POLICY_FIELDS = ("require_location", "geo_lat", "geo_lon", "geo_radius_m", "max_accuracy_m", "require_network", "allowed_cidrs")
+
+
+def get_class_policy(class_id: int) -> dict[str, Any] | None:
+    return _row("SELECT * FROM class_policies WHERE class_id=?", (class_id,))
+
+
+def save_class_policy(class_id: int, policy: dict[str, Any]) -> None:
+    """Store an already-validated policy (see app._validate_policy)."""
+    values = tuple(policy.get(name) for name in POLICY_FIELDS)
+    with connection() as db:
+        if not db.execute("SELECT 1 FROM classes WHERE id=?", (class_id,)).fetchone():
+            raise LookupError("Class not found")
+        db.execute(
+            f"""INSERT INTO class_policies(class_id,{",".join(POLICY_FIELDS)},updated_at) VALUES(?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(class_id) DO UPDATE SET {",".join(f"{n}=excluded.{n}" for n in POLICY_FIELDS)},
+                updated_at=excluded.updated_at""",
+            (class_id, *values, datetime.now().isoformat(timespec="seconds")),
+        )
+
+
+def has_attendance(session_id: int, student_id: int) -> bool:
+    return _row("SELECT 1 AS x FROM attendance_records WHERE session_id=? AND student_id=? AND status='PRESENT'",
+                (session_id, student_id)) is not None
+
+
+def log_checkin_attempt(session_id: int, student_id: int, status: str, reason: str | None = None) -> None:
+    """Audit trail of check-in outcomes: status codes only, never coordinates, IPs or images."""
+    with connection() as db:
+        db.execute("INSERT INTO checkin_attempts(session_id,student_id,status,reason,created_at) VALUES(?,?,?,?,?)",
+                   (session_id, student_id, status, reason, datetime.now().isoformat(timespec="seconds")))
+
+
+def recent_attempts(session_id: int, limit: int = 50) -> list[dict[str, Any]]:
+    return _rows(
+        """SELECT a.status,a.reason,a.created_at,s.student_code,s.full_name FROM checkin_attempts a
+           JOIN students s ON s.id=a.student_id WHERE a.session_id=? ORDER BY a.id DESC LIMIT ?""",
+        (session_id, limit))
