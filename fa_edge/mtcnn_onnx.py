@@ -109,7 +109,7 @@ def _crops(img: np.ndarray, boxes: np.ndarray, size: int) -> tuple[np.ndarray, n
 
 
 class OnnxMTCNN:
-    def __init__(self, model_dir: Path, suffix: str = "", threads: int = 4,
+    def __init__(self, model_dir: Path, suffix: str = "", threads: int = 2,
                  min_face_size: int = 20, thresholds=(0.6, 0.7, 0.7), factor: float = 0.709):
         self.pnet = _session(model_dir / f"pnet{suffix}.onnx", threads)
         self.rnet = _session(model_dir / f"rnet{suffix}.onnx", threads)

@@ -176,3 +176,10 @@ def test_closed_session(opened):
     app_module, sid, _, teacher = opened
     teacher.post(f"/api/sessions/{sid}/close")
     assert student_client(app_module).post("/api/checkin/start", json={"session_id": sid}).get_json()["status"] == "SESSION_CLOSED"
+
+
+def test_pages_render(opened):
+    app_module, _, _, teacher = opened
+    assert teacher.get("/teacher").status_code == 200
+    page = student_client(app_module).get("/student")
+    assert page.status_code == 200 and b"checkin-button" in page.data

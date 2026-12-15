@@ -22,10 +22,10 @@ from flask import Flask, Response, jsonify, redirect, render_template, request, 
 from PIL import Image, UnidentifiedImageError
 
 import database as db
-from face_recognition import (SIMILARITY_MARGIN, analyze_face, find_top_matches, load_gallery, load_threshold,
-                              match_embedding, recognize_face)
+from face_recognition import SIMILARITY_MARGIN, load_gallery, load_threshold, recognize_face
 from fa_edge.liveness import INSTRUCTIONS, ChallengeStore, FrameObservation, LivenessConfig
 from fa_edge.location import evaluate_access, parse_cidrs, resolve_client_ip
+from fa_edge.observe import GalleryIndex, observe_frame as _observe
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -67,6 +67,7 @@ else:
     LANDMARKER = FaceMeshLandmarker()
     GALLERY = load_gallery(MODELS_DIR / "student_database.pkl")
     THRESHOLD = load_threshold(MODELS_DIR / "optimal_threshold.pkl")
+GALLERY_INDEX = GalleryIndex(GALLERY)
 db.initialize_database(GALLERY.keys())
 logger.info("Recognition ready (%s) with %d identities (threshold %.2f).",
             getattr(PIPELINE, "name", "test"), len(GALLERY), THRESHOLD)
@@ -480,27 +481,8 @@ def api_put_policy(class_id: int):
 # ---------------------------------------------------------------- student check-in with liveness
 
 def observe_frame(rgb: np.ndarray, own_identity: str | None) -> FrameObservation:
-    """Run detector, FaceNet and face-mesh on one in-memory frame. Nothing is stored."""
-    from fa_edge.landmarks import signals_from_landmarks
-
-    face = analyze_face(rgb, PIPELINE)
-    if face["status"] != "OK":
-        return FrameObservation(face_count=int(face["face_count"]))
-    meshes = LANDMARKER.detect(rgb)
-    if len(meshes) > 1:
-        return FrameObservation(face_count=len(meshes))
-    if not meshes:
-        return FrameObservation(face_count=0)
-    embedding = face["embedding"]
-    match = match_embedding(embedding, GALLERY, THRESHOLD, SIMILARITY_MARGIN)
-    own_similarity = float(GALLERY[own_identity] @ embedding) if own_identity in GALLERY else None
-    recognized = match["status"] == "RECOGNIZED"
-    return FrameObservation(
-        face_count=1, signals=signals_from_landmarks(meshes[0]), embedding=embedding,
-        identity_match=recognized and match["student_name"] == own_identity,
-        other_identity=recognized and match["student_name"] != own_identity,
-        similarity=own_similarity, quality_ok=bool(face["quality"]["ok"]),
-    )
+    """Run detector, FaceNet and face-mesh on one in-memory frame (fa_edge.observe). Nothing is stored."""
+    return _observe(rgb, PIPELINE, LANDMARKER, GALLERY_INDEX, THRESHOLD, SIMILARITY_MARGIN, own_identity)
 
 
 def _checkin_context(session_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -624,4 +606,8 @@ def unhandled(error):
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=False, threaded=True)
+    # Phones on the classroom LAN need HTTPS for camera and geolocation: set FA_TLS_CERT/FA_TLS_KEY
+    # (or put a TLS reverse proxy in front and list it in TRUSTED_PROXIES).
+    cert, key = os.getenv("FA_TLS_CERT"), os.getenv("FA_TLS_KEY")
+    app.run(host=os.getenv("FA_HOST", "127.0.0.1"), port=int(os.getenv("FA_PORT", "5000")), debug=False, threaded=True,
+            ssl_context=(cert, key) if cert and key else None)

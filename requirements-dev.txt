@@ -1,1 +1,2 @@
 pytest>=8
+scikit-learn>=1.4   # only to download LFW for the benchmark

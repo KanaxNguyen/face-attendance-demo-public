@@ -1,0 +1,313 @@
+{
+  "device": "mac-m1pro",
+  "device_info": {
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.11.16",
+    "cpu_count": 10,
+    "cpu": "Apple M1 Pro",
+    "ram_gb": 16.0
+  },
+  "started": "2026-12-15T11:49:36",
+  "config": {
+    "backends": [
+      "torch",
+      "onnx",
+      "onnx-int8"
+    ],
+    "device_name": "mac-m1pro",
+    "threads": 2,
+    "latency_frames": 300,
+    "warmup": 10,
+    "checkins": 20,
+    "checkin_frames": 10,
+    "gallery_size": 1000,
+    "skip_accuracy": false,
+    "quick": false
+  },
+  "versions": {
+    "onnxruntime": "1.32.0",
+    "torch": "2.2.2",
+    "mediapipe": "1.4.0",
+    "numpy": "1.26.4",
+    "cv2": "4.11.0"
+  },
+  "results": [
+    {
+      "backend": "torch",
+      "threads": 2,
+      "load_seconds": 1.6,
+      "model_mb": {
+        "detector_plus_embedder": 113.89,
+        "face_mesh_task": 3.76
+      },
+      "latency": {
+        "detect": {
+          "p50_ms": 273.49,
+          "p95_ms": 289.13,
+          "mean_ms": 234.64,
+          "n": 249
+        },
+        "align_quality": {
+          "p50_ms": 0.63,
+          "p95_ms": 1.11,
+          "mean_ms": 0.69,
+          "n": 249
+        },
+        "landmarks": {
+          "p50_ms": 8.84,
+          "p95_ms": 13.63,
+          "mean_ms": 9.73,
+          "n": 249
+        },
+        "signals": {
+          "p50_ms": 0.07,
+          "p95_ms": 0.09,
+          "mean_ms": 0.07,
+          "n": 249
+        },
+        "embed": {
+          "p50_ms": 13.71,
+          "p95_ms": 19.96,
+          "mean_ms": 15.09,
+          "n": 249
+        },
+        "match": {
+          "p50_ms": 0.17,
+          "p95_ms": 4.15,
+          "mean_ms": 0.72,
+          "n": 249
+        },
+        "per_frame_total": {
+          "p50_ms": 295.19,
+          "p95_ms": 313.89,
+          "mean_ms": 258.55,
+          "n": 300
+        },
+        "fps_sequential": 3.87,
+        "frames_with_one_face": 249
+      },
+      "checkin_server_compute": {
+        "frames_per_checkin": 10,
+        "p50_ms": 2645.35,
+        "p95_ms": 3027.26,
+        "mean_ms": 2612.35,
+        "n": 20
+      },
+      "lfw": {
+        "pairs": 5400,
+        "images": 6894,
+        "detector_misses_center_crop": 0,
+        "accuracy_mean": 0.9937,
+        "accuracy_std": 0.0032,
+        "threshold_mean": 0.4304,
+        "folds": 9,
+        "tar_at_far": [
+          {
+            "far_target": 0.01,
+            "tar": 0.993,
+            "far_actual": 0.01,
+            "threshold": 0.3824,
+            "negatives": 2700
+          },
+          {
+            "far_target": 0.001,
+            "tar": 0.9681,
+            "far_actual": 0.00074,
+            "threshold": 0.5192,
+            "negatives": 2700
+          }
+        ],
+        "same_pair_cos_p5": 0.5538,
+        "diff_pair_cos_p95": 0.2811,
+        "diff_pair_cos_max": 0.7052
+      },
+      "peak_rss_mb": 988.0,
+      "wall_seconds": 5031.2
+    },
+    {
+      "backend": "onnx",
+      "threads": 2,
+      "load_seconds": 0.93,
+      "model_mb": {
+        "detector_plus_embedder": 95.95,
+        "face_mesh_task": 3.76
+      },
+      "latency": {
+        "detect": {
+          "p50_ms": 53.75,
+          "p95_ms": 94.08,
+          "mean_ms": 59.98,
+          "n": 247
+        },
+        "align_quality": {
+          "p50_ms": 0.61,
+          "p95_ms": 1.63,
+          "mean_ms": 0.84,
+          "n": 247
+        },
+        "landmarks": {
+          "p50_ms": 22.08,
+          "p95_ms": 31.76,
+          "mean_ms": 21.85,
+          "n": 247
+        },
+        "signals": {
+          "p50_ms": 0.16,
+          "p95_ms": 0.23,
+          "mean_ms": 0.16,
+          "n": 247
+        },
+        "embed": {
+          "p50_ms": 31.29,
+          "p95_ms": 49.95,
+          "mean_ms": 34.2,
+          "n": 247
+        },
+        "match": {
+          "p50_ms": 3.98,
+          "p95_ms": 13.16,
+          "mean_ms": 6.19,
+          "n": 247
+        },
+        "per_frame_total": {
+          "p50_ms": 110.83,
+          "p95_ms": 164.37,
+          "mean_ms": 113.49,
+          "n": 300
+        },
+        "fps_sequential": 8.81,
+        "frames_with_one_face": 247
+      },
+      "checkin_server_compute": {
+        "frames_per_checkin": 10,
+        "p50_ms": 1097.79,
+        "p95_ms": 2878.06,
+        "mean_ms": 1326.39,
+        "n": 20
+      },
+      "lfw": {
+        "pairs": 5400,
+        "images": 6894,
+        "detector_misses_center_crop": 0,
+        "accuracy_mean": 0.9935,
+        "accuracy_std": 0.004,
+        "threshold_mean": 0.4411,
+        "folds": 9,
+        "tar_at_far": [
+          {
+            "far_target": 0.01,
+            "tar": 0.9922,
+            "far_actual": 0.01,
+            "threshold": 0.3827,
+            "negatives": 2700
+          },
+          {
+            "far_target": 0.001,
+            "tar": 0.9722,
+            "far_actual": 0.00074,
+            "threshold": 0.5093,
+            "negatives": 2700
+          }
+        ],
+        "same_pair_cos_p5": 0.5511,
+        "diff_pair_cos_p95": 0.279,
+        "diff_pair_cos_max": 0.6887
+      },
+      "peak_rss_mb": 788.2,
+      "wall_seconds": 11770.1
+    },
+    {
+      "backend": "onnx-int8",
+      "threads": 2,
+      "load_seconds": 0.76,
+      "model_mb": {
+        "detector_plus_embedder": 26.35,
+        "face_mesh_task": 3.76
+      },
+      "latency": {
+        "detect": {
+          "p50_ms": 53.6,
+          "p95_ms": 74.98,
+          "mean_ms": 55.72,
+          "n": 247
+        },
+        "align_quality": {
+          "p50_ms": 0.61,
+          "p95_ms": 2.23,
+          "mean_ms": 0.93,
+          "n": 247
+        },
+        "landmarks": {
+          "p50_ms": 15.68,
+          "p95_ms": 24.68,
+          "mean_ms": 16.42,
+          "n": 247
+        },
+        "signals": {
+          "p50_ms": 0.16,
+          "p95_ms": 0.22,
+          "mean_ms": 0.13,
+          "n": 247
+        },
+        "embed": {
+          "p50_ms": 8.99,
+          "p95_ms": 15.66,
+          "mean_ms": 9.87,
+          "n": 247
+        },
+        "match": {
+          "p50_ms": 3.52,
+          "p95_ms": 10.73,
+          "mean_ms": 4.29,
+          "n": 247
+        },
+        "per_frame_total": {
+          "p50_ms": 81.92,
+          "p95_ms": 112.71,
+          "mean_ms": 83.23,
+          "n": 300
+        },
+        "fps_sequential": 12.01,
+        "frames_with_one_face": 247
+      },
+      "checkin_server_compute": {
+        "frames_per_checkin": 10,
+        "p50_ms": 864.12,
+        "p95_ms": 943.78,
+        "mean_ms": 859.59,
+        "n": 20
+      },
+      "lfw": {
+        "pairs": 5400,
+        "images": 6894,
+        "detector_misses_center_crop": 0,
+        "accuracy_mean": 0.9935,
+        "accuracy_std": 0.0036,
+        "threshold_mean": 0.4348,
+        "folds": 9,
+        "tar_at_far": [
+          {
+            "far_target": 0.01,
+            "tar": 0.9922,
+            "far_actual": 0.01,
+            "threshold": 0.3849,
+            "negatives": 2700
+          },
+          {
+            "far_target": 0.001,
+            "tar": 0.9681,
+            "far_actual": 0.00074,
+            "threshold": 0.5192,
+            "negatives": 2700
+          }
+        ],
+        "same_pair_cos_p5": 0.5526,
+        "diff_pair_cos_p95": 0.2809,
+        "diff_pair_cos_max": 0.6855
+      },
+      "peak_rss_mb": 641.5,
+      "wall_seconds": 202.8
+    }
+  ]
+}

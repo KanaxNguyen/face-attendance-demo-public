@@ -1,0 +1,86 @@
+{
+  "device": "mac-m1pro",
+  "backend": "onnx-int8",
+  "threshold": 0.4348,
+  "margin": 0.05,
+  "identities": 158,
+  "attacker_photos": 3850,
+  "config": {
+    "ttl_seconds": 1000000000.0,
+    "min_challenges": 2,
+    "max_challenges": 3,
+    "baseline_frames": 2,
+    "max_frames": 90,
+    "max_missing_frames": 8,
+    "frontal_yaw": 0.15,
+    "turn_yaw": 0.35,
+    "look_up_delta": 0.08,
+    "eyes_closed_fraction": 0.6,
+    "eyes_open_fraction": 0.85,
+    "smile_fraction": 1.12,
+    "continuity_min": 0.4
+  },
+  "genuine_pass_rate": "not measured (no live participants)",
+  "attacks": [
+    {
+      "attack": "A1_static_photo",
+      "attempts": 158,
+      "identity_verified_at_baseline": 103,
+      "liveness_passed": 0,
+      "attack_success_rate": 0.0,
+      "attack_success_rate_given_identity_verified": 0.0,
+      "outcomes": {
+        "LIVENESS_IN_PROGRESS": 154,
+        "NO_USABLE_PHOTO": 4
+      }
+    },
+    {
+      "attack": "A2_handheld_print_tilt",
+      "attempts": 60,
+      "identity_verified_at_baseline": 54,
+      "liveness_passed": 0,
+      "attack_success_rate": 0.0,
+      "attack_success_rate_given_identity_verified": 0.0,
+      "outcomes": {
+        "MULTIPLE_FACES": 22,
+        "LIVENESS_IN_PROGRESS": 38
+      }
+    },
+    {
+      "attack": "A3_oracle_photo_sequence",
+      "attempts": 158,
+      "identity_verified_at_baseline": 106,
+      "liveness_passed": 43,
+      "attack_success_rate": 0.2722,
+      "attack_success_rate_given_identity_verified": 0.4057,
+      "outcomes": {
+        "LIVENESS_IN_PROGRESS": 110,
+        "LIVENESS_PASSED": 43,
+        "FACE_CHANGED": 1,
+        "NO_USABLE_PHOTO": 4
+      }
+    }
+  ],
+  "a3_challenge_feasibility": {
+    "TURN_RIGHT": {
+      "needed": 59,
+      "photo_available": 49
+    },
+    "SMILE": {
+      "needed": 55,
+      "photo_available": 44
+    },
+    "LOOK_UP": {
+      "needed": 58,
+      "photo_available": 34
+    },
+    "TURN_LEFT": {
+      "needed": 62,
+      "photo_available": 50
+    },
+    "BLINK": {
+      "needed": 64,
+      "photo_available": 35
+    }
+  }
+}

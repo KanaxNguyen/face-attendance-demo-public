@@ -50,7 +50,9 @@ class TorchPipeline(FacePipeline):
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.mtcnn = MTCNN(image_size=160, margin=20, keep_all=True, post_process=False, device=self.device)
         self.facenet = InceptionResnetV1(pretrained="vggface2").eval().to(self.device)
-        hub = Path(torch.hub.get_dir()) / "checkpoints" / "20180402-114759-vggface2.pt"
+        from torch.hub import _get_torch_home
+
+        hub = Path(_get_torch_home()) / "checkpoints" / "20180402-114759-vggface2.pt"  # where facenet-pytorch caches it
         import facenet_pytorch
 
         data = Path(facenet_pytorch.__file__).parent / "data"
@@ -76,7 +78,7 @@ class OnnxPipeline(FacePipeline):
         from .mtcnn_onnx import OnnxMTCNN
 
         model_dir = Path(model_dir or os.getenv("ONNX_MODEL_DIR", DEFAULT_ONNX_DIR))
-        threads = threads or int(os.getenv("ORT_THREADS", "4"))
+        threads = threads or int(os.getenv("ORT_THREADS", "2"))
         self.name = "onnx-int8" if int8 else "onnx"
         facenet_path = model_dir / ("facenet_int8.onnx" if int8 else "facenet.onnx")
         for path in [facenet_path] + [model_dir / f"{n}.onnx" for n in ("pnet", "rnet", "onet")]:

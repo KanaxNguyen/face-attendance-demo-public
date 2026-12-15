@@ -1,0 +1,8 @@
+# Inference-only install for an edge board (e.g. Raspberry Pi 5, 64-bit OS): no PyTorch.
+# Export/quantise the ONNX models on a workstation first (python -m fa_edge.export_onnx && python -m fa_edge.quantize).
+Flask>=3.0,<4
+onnxruntime>=1.18
+mediapipe>=0.10.14
+opencv-python-headless>=4.8,<4.12
+numpy>=1.26,<2
+Pillow>=10.2
